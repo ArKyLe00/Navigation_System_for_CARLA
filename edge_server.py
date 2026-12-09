@@ -39,6 +39,7 @@ class NavigationSession:
     follower: RouteFollower
     tracker: GPSTracker
     latest_maneuver: str = "LANEFOLLOW"
+    awaiting_destination: bool = False
     pending_replan_waypoints: Optional[List[List[float]]] = field(default=None)
     pending_new_destination: Optional[List[float]] = field(default=None)
 
@@ -124,6 +125,47 @@ def plan_route(req: PlanRouteRequest):
     origin_heading = req.origin[2] if len(req.origin) > 2 else None
     dest = (req.destination[0], req.destination[1]) if req.destination else None
 
+    if req.wait_for_destination and dest is None:
+        # Ensure map graph is valid and cached, then hold until user picks destination
+        try:
+            router._load_map_graph(req.map_name)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        route_id = uuid.uuid4().hex[:12]
+        follower = RouteFollower(
+            target_speed_kmh=req.target_speed_kmh,
+            arrival_radius_m=req.arrival_radius_m,
+        )
+        tracker = GPSTracker(planned_distance_m=0.0)
+        tracker.update(
+            current_location=(req.origin[0], req.origin[1], 0.5),
+            current_speed_kmh=0.0,
+            heading_yaw_deg=origin_heading or 0.0,
+        )
+        while len(sessions) >= MAX_ACTIVE_SESSIONS:
+            sessions.popitem(last=False)
+
+        sessions[route_id] = NavigationSession(
+            route_id=route_id,
+            map_name=req.map_name,
+            follower=follower,
+            tracker=tracker,
+            latest_maneuver="SELECT DEST",
+            awaiting_destination=True,
+        )
+        return PlanRouteResponse(
+            status="AWAITING_DESTINATION",
+            route_id=route_id,
+            map_name=req.map_name,
+            origin=[float(req.origin[0]), float(req.origin[1])],
+            destination=[],
+            total_distance_m=0.0,
+            waypoint_count=0,
+            waypoints=[],
+            maneuvers=[],
+        )
+
     plan = router.plan_route(
         map_name=req.map_name,
         origin=(req.origin[0], req.origin[1]),
@@ -181,11 +223,7 @@ def set_destination(req: SetDestinationRequest):
     cur_x = session.tracker.x
     cur_y = session.tracker.y
     cur_yaw = session.tracker.heading_yaw_deg
-
-    if req.random_dest or req.destination is None:
-        target_dest = router.pick_random_destination(session.map_name, (cur_x, cur_y))
-    else:
-        target_dest = (float(req.destination[0]), float(req.destination[1]))
+    target_dest = (float(req.destination[0]), float(req.destination[1]))
 
     plan = router.plan_route(
         map_name=session.map_name,
@@ -196,6 +234,7 @@ def set_destination(req: SetDestinationRequest):
     if not plan.success:
         raise HTTPException(status_code=400, detail=plan.error_message or "Could not plan to selected point")
 
+    session.awaiting_destination = False
     session.follower.set_route(plan)
     session.tracker.set_destination(plan.destination_location)
     session.tracker.set_planned_distance(plan.total_distance_m)
@@ -226,6 +265,25 @@ def step_navigation(req: StepNavigationRequest):
         raise HTTPException(status_code=404, detail=f"Unknown route_id: {req.route_id}")
 
     sessions.move_to_end(req.route_id)
+
+    if session.awaiting_destination:
+        session.tracker.update(
+            current_location=(req.x, req.y, 0.5),
+            current_speed_kmh=req.speed_kmh,
+            heading_yaw_deg=req.yaw_deg,
+        )
+        return StepNavigationResponse(
+            route_id=req.route_id,
+            nav_steer=0.0,
+            throttle_hint=0.0,
+            brake_hint=1.0,
+            target_speed_kmh=0.0,
+            maneuver="SELECT DEST",
+            nav_state="AWAITING_DESTINATION",
+            remaining_distance_m=0.0,
+            route_progress_pct=0.0,
+            needs_replan=False,
+        )
 
     steer, throttle, brake, needs_replan = session.follower.step(
         current_x=req.x,
@@ -296,7 +354,7 @@ def get_latest_telemetry() -> Dict:
     data["active"] = True
     data["route_id"] = session.route_id
     data["map_name"] = session.map_name
-    data["nav_state"] = session.follower.state.value
+    data["nav_state"] = "AWAITING_DESTINATION" if session.awaiting_destination else session.follower.state.value
     data["maneuver"] = session.latest_maneuver
     data["remaining_distance_m"] = round(session.follower.remaining_distance_m, 2)
     data["destination"] = list(session.follower.destination) if session.follower.destination else None

@@ -176,6 +176,25 @@ class TestRouterAndFollower(unittest.TestCase):
         self.assertEqual(len(minimap.route_points), 0)
         self.assertEqual(minimap.navigation_status, "IDLE")
 
+    def test_adjacent_lane_arrival_does_not_replan(self):
+        follower = RouteFollower(target_speed_kmh=25.0, arrival_radius_m=2.5)
+        follower.set_route(self.straight_plan)
+        # Advance to near end of route in adjacent lane (y = 3.8m > 2.5m)
+        follower.current_index = len(self.straight_plan.polyline_2d) - 1
+        for _ in range(25):
+            steer, throttle, brake, replan = follower.step(
+                current_x=100.0, current_y=3.8, current_yaw_deg=0.0, speed_kmh=10.0
+            )
+            self.assertFalse(replan)
+            self.assertEqual(throttle, 0.0)
+            self.assertEqual(brake, 1.0)
+        # Once slowed below 3 km/h, transitions to ARRIVED
+        steer, throttle, brake, replan = follower.step(
+            current_x=100.0, current_y=3.8, current_yaw_deg=0.0, speed_kmh=0.5
+        )
+        self.assertEqual(follower.state, NavigationState.ARRIVED)
+        self.assertFalse(replan)
+
 
 if __name__ == "__main__":
     unittest.main()

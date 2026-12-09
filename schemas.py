@@ -18,7 +18,11 @@ class PlanRouteRequest(BaseModel):
         description="Optional destination [x, y]. If omitted, uses map default destination.",
     )
     target_speed_kmh: float = Field(default=25.0, ge=5.0, le=80.0)
-    arrival_radius_m: float = Field(default=2.5, ge=1.0, le=10.0)
+    arrival_radius_m: float = Field(default=5.0, ge=1.0, le=15.0)
+    wait_for_destination: bool = Field(
+        default=False,
+        description="If true, hold car in AWAITING_DESTINATION until user confirms an ending point.",
+    )
 
 
 class PlanRouteResponse(BaseModel):
@@ -38,14 +42,10 @@ class SetDestinationRequest(BaseModel):
         default=None,
         description="Target session route_id (if omitted, updates the latest active session).",
     )
-    destination: Optional[List[float]] = Field(
-        default=None,
+    destination: List[float] = Field(
+        ...,
         min_length=2,
         description="Tapped world coordinates [x, y] (automatically snapped to nearest road).",
-    )
-    random_dest: bool = Field(
-        default=False,
-        description="If true, selects a random reachable road point on the current map.",
     )
 
 

@@ -1,73 +1,243 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Node 2 Edge Navigation</title>
+  <title>CARLA Navigation — Node 2</title>
   <style>
     :root {
-      --bg: #0f1419;
-      --card: #19222b;
-      --border: #2a3744;
-      --text: #eef3f8;
-      --muted: #8ea0b2;
-      --accent: #00e5ff;
-      --green: #00e676;
-      --orange: #ff7043;
-      --red: #ff5252;
+      --bg: #f5f6f8;
+      --surface: #ffffff;
+      --border: #e1e4e8;
+      --text: #181a1f;
+      --muted: #656d76;
+      --blue: #2563eb;
+      --green: #166534;
+      --green-bg: #dcfce7;
+      --red: #991b1b;
+      --red-bg: #fee2e2;
+      --amber: #92400e;
+      --amber-bg: #fef3c7;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; padding: 12px; gap: 10px; }
-    .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
-    .title { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; }
-    .badge { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #263238; color: var(--muted); }
-    .badge.online { background: rgba(0, 230, 118, 0.16); color: var(--green); }
-    .badge.blocked { background: rgba(255, 82, 82, 0.18); color: var(--red); }
-    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; text-align: center; }
-    .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .stat-val { font-size: 15px; font-weight: 700; margin-top: 2px; color: var(--accent); }
-    .map-wrap { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-    canvas { width: 100%; max-width: 560px; aspect-ratio: 1 / 1; background: #14191e; border-radius: 10px; touch-action: manipulation; cursor: crosshair; }
-    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; text-align: center; }
-    .controls { display: flex; gap: 8px; }
-    button { flex: 1; background: #1f2d3a; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
-    button.primary { background: #006b7d; border-color: var(--accent); }
-    button.confirm { background: #00693e; border-color: var(--green); color: #ffffff; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; border-color: var(--border); background: #1a222b; }
-    button:active { transform: scale(0.98); }
-    .toast { font-size: 12px; text-align: center; min-height: 18px; color: var(--green); }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 600px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+
+    .title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #eef0f3;
+      color: var(--muted);
+      letter-spacing: 0.2px;
+    }
+
+    .badge.online {
+      background: var(--green-bg);
+      color: var(--green);
+    }
+
+    .badge.waiting {
+      background: var(--amber-bg);
+      color: var(--amber);
+    }
+
+    .badge.blocked {
+      background: var(--red-bg);
+      color: var(--red);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .stat-val {
+      font-size: 15px;
+      font-weight: 600;
+      margin-top: 3px;
+      color: var(--text);
+    }
+
+    .map-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    canvas {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #eaedf1;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      touch-action: manipulation;
+      cursor: crosshair;
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+      text-align: center;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    button.confirm {
+      width: 100%;
+      background: var(--blue);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 13px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    button.confirm:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    button.confirm:active:not(:disabled) {
+      transform: scale(0.99);
+    }
+
+    button:disabled {
+      background: #d8dde4;
+      color: #8b949e;
+      cursor: not-allowed;
+    }
+
+    .toast {
+      font-size: 12px;
+      text-align: center;
+      min-height: 18px;
+      color: var(--muted);
+    }
+
     @media (max-width: 500px) {
-      .stats { grid-template-columns: repeat(2, 1fr); }
+      body {
+        padding: 10px;
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
     }
   </style>
 </head>
+
 <body>
-  <div class="header">
-    <div>
-      <div class="title">CARLA Edge Node 2</div>
-      <div id="mapLabel" style="font-size:11px;color:#8ea0b2;">Waiting for Node 1...</div>
+  <div class="container">
+    <div class="header">
+      <div>
+        <div class="title">CARLA Navigation</div>
+        <div id="mapLabel" class="subtitle">Waiting for Node 1...</div>
+      </div>
+      <span id="stateBadge" class="badge">WAITING</span>
     </div>
-    <span id="stateBadge" class="badge">WAITING</span>
-  </div>
 
-  <div class="stats">
-    <div class="stat"><div class="stat-label">Maneuver</div><div id="maneuverVal" class="stat-val">—</div></div>
-    <div class="stat"><div class="stat-label">Speed</div><div id="speedVal" class="stat-val">0 km/h</div></div>
-    <div class="stat"><div class="stat-label">Remaining</div><div id="remVal" class="stat-val">0 m</div></div>
-    <div class="stat"><div class="stat-label">Progress</div><div id="progVal" class="stat-val">0%</div></div>
-  </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-label">Maneuver</div>
+        <div id="maneuverVal" class="stat-val">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Speed</div>
+        <div id="speedVal" class="stat-val">0 km/h</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Remaining</div>
+        <div id="remVal" class="stat-val">0 m</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Progress</div>
+        <div id="progVal" class="stat-val">0%</div>
+      </div>
+    </div>
 
-  <div class="map-wrap">
-    <canvas id="mapCanvas" width="560" height="560"></canvas>
-    <div class="hint">Tap anywhere on the map to preview a pin, then press Confirm Destination</div>
-  </div>
+    <div class="map-wrap">
+      <canvas id="mapCanvas" width="560" height="560"></canvas>
+      <div id="mapHint" class="hint">Tap anywhere on the map to select ending point, then click Confirm &amp; Start Car
+      </div>
+    </div>
 
-  <div class="controls">
-    <button id="confirmBtn" class="confirm" onclick="confirmPendingDestination()" disabled>Confirm Destination</button>
-    <button class="primary" onclick="pickRandomDestination()">Random Road Destination</button>
+    <div class="controls">
+      <button id="confirmBtn" class="confirm" onclick="confirmPendingDestination()" disabled>Confirm Destination &amp;
+        Start Car</button>
+    </div>
+    <div id="toast" class="toast"></div>
   </div>
-  <div id="toast" class="toast"></div>
 
   <script>
     const canvas = document.getElementById("mapCanvas");
@@ -115,23 +285,24 @@
         loadedMap = mapName;
         mapBounds = data.bounds;
         mapRoads = data.roads || [];
-      } catch (e) {}
+      } catch (e) { }
     }
 
     function drawMap() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const t = getTransform();
       if (!t) {
-        ctx.fillStyle = "#8ea0b2";
-        ctx.font = "16px sans-serif";
+        ctx.fillStyle = "#656d76";
+        ctx.font = "15px -apple-system, BlinkMacSystemFont, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("Start Node 1 (live_demo.py) to view live map", canvas.width / 2, canvas.height / 2);
         return;
       }
 
-      // Draw roads
-      ctx.strokeStyle = "#5a6875";
-      ctx.lineWidth = 2;
+      // Road casing (subtle border)
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#cbd2dc";
+      ctx.lineWidth = 6;
       ctx.beginPath();
       for (const seg of mapRoads) {
         if (!seg || seg.length < 2) continue;
@@ -142,13 +313,19 @@
       }
       ctx.stroke();
 
+      // Road surface (clean white)
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
       if (!latestState || !latestState.active) return;
 
-      // Draw planned route
+      // Active route polyline (classic navigation blue)
       const poly = latestState.polyline_2d || [];
       if (poly.length >= 2) {
-        ctx.strokeStyle = "#00e5ff";
+        ctx.strokeStyle = "#2563eb";
         ctx.lineWidth = 4;
+        ctx.lineJoin = "round";
         ctx.beginPath();
         poly.forEach((pt, idx) => {
           const [px, py] = worldToPx(pt[0], pt[1], t);
@@ -158,40 +335,42 @@
         ctx.stroke();
       }
 
-      // Draw Destination marker
-      if (latestState.destination) {
+      // Confirmed destination pin (map red)
+      if (latestState.destination && latestState.destination.length >= 2) {
         const [dx, dy] = worldToPx(latestState.destination[0], latestState.destination[1], t);
-        ctx.fillStyle = "#ff7043";
+        ctx.fillStyle = "#dc2626";
         ctx.beginPath();
-        ctx.arc(dx, dy, 8, 0, Math.PI * 2);
+        ctx.arc(dx, dy, 7, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 2;
         ctx.stroke();
       }
 
-      // Draw pending (unconfirmed) destination preview pin
+      // Unconfirmed preview pin (amber)
       if (pendingDest) {
         const [px, py] = worldToPx(pendingDest[0], pendingDest[1], t);
-        ctx.strokeStyle = "#ffd600";
+        ctx.strokeStyle = "#d97706";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(px, py, 13, 0, Math.PI * 2);
+        ctx.arc(px, py, 12, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = "#ffd600";
+        ctx.fillStyle = "#d97706";
         ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.arc(px, py, 5, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Draw Vehicle arrow
+      // Vehicle arrow
       const [vx, vy] = worldToPx(latestState.x, latestState.y, t);
       const yawRad = -(latestState.heading_yaw_deg || 0) * Math.PI / 180.0;
       ctx.save();
       ctx.translate(vx, vy);
       ctx.rotate(yawRad);
-      ctx.fillStyle = "#00e676";
+      ctx.fillStyle = "#111827";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(11, 0);
       ctx.lineTo(-7, -6);
@@ -199,20 +378,19 @@
       ctx.lineTo(-7, 6);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
-    async function sendDestination(destCoords, isRandom = false) {
+    async function sendDestination(destCoords) {
       const toast = document.getElementById("toast");
       if (!latestState || !latestState.active) {
-        toast.textContent = "Wait for Node 1 to start a route first.";
+        toast.textContent = "Wait for Node 1 to start first.";
         return;
       }
-      toast.textContent = isRandom ? "Picking random road..." : "Snapping to nearest road & rerouting...";
+      toast.textContent = "Planning route...";
       try {
-        const body = isRandom
-          ? { route_id: latestState.route_id, random_dest: true }
-          : { route_id: latestState.route_id, destination: destCoords };
+        const body = { route_id: latestState.route_id, destination: destCoords };
         const res = await fetch("/set_destination", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -220,9 +398,9 @@
         });
         const data = await res.json();
         if (res.ok) {
-          toast.textContent = `Rerouted: ${data.total_distance_m} m to road (${data.destination[0].toFixed(1)}, ${data.destination[1].toFixed(1)})`;
+          toast.textContent = `Route active: ${data.total_distance_m} m to (${data.destination[0].toFixed(1)}, ${data.destination[1].toFixed(1)})`;
         } else {
-          toast.textContent = data.detail || "Could not reroute.";
+          toast.textContent = data.detail || "Could not plan route.";
         }
       } catch (e) {
         toast.textContent = "Connection error.";
@@ -233,19 +411,14 @@
       pendingDest = null;
       const btn = document.getElementById("confirmBtn");
       btn.disabled = true;
-      btn.textContent = "Confirm Destination";
+      btn.textContent = "Confirm Destination & Start Car";
     }
 
     async function confirmPendingDestination() {
       if (!pendingDest) return;
       const coords = pendingDest;
       clearPending();
-      await sendDestination(coords, false);
-    }
-
-    function pickRandomDestination() {
-      clearPending();
-      sendDestination(null, true);
+      await sendDestination(coords);
     }
 
     canvas.addEventListener("click", (ev) => {
@@ -258,8 +431,8 @@
       pendingDest = [wx, wy];
       const btn = document.getElementById("confirmBtn");
       btn.disabled = false;
-      btn.textContent = `Confirm (${wx.toFixed(0)}, ${wy.toFixed(0)})`;
-      document.getElementById("toast").textContent = `Selected (${wx.toFixed(1)}, ${wy.toFixed(1)}) — click Confirm Destination to reroute.`;
+      btn.textContent = `Confirm (${wx.toFixed(0)}, ${wy.toFixed(0)}) & Start Car`;
+      document.getElementById("toast").textContent = `Selected (${wx.toFixed(1)}, ${wy.toFixed(1)}) — click Confirm Destination & Start Car.`;
       drawMap();
     });
 
@@ -278,20 +451,24 @@
           if (data.map_name && data.map_name !== loadedMap) {
             await loadMapRoads(data.map_name);
           }
-          document.getElementById("mapLabel").textContent = `${data.map_name} • Route ${data.route_id}`;
+          document.getElementById("mapLabel").textContent = `${data.map_name} · Route ${data.route_id}`;
           badge.textContent = data.nav_state;
-          badge.className = data.nav_state === "BLOCKED" ? "badge blocked" : "badge online";
+          if (data.nav_state === "BLOCKED") badge.className = "badge blocked";
+          else if (data.nav_state === "AWAITING_DESTINATION") badge.className = "badge waiting";
+          else badge.className = "badge online";
+
           document.getElementById("maneuverVal").textContent = data.maneuver || "—";
           document.getElementById("speedVal").textContent = `${(data.speed_kmh || 0).toFixed(1)} km/h`;
           document.getElementById("remVal").textContent = `${(data.remaining_distance_m || 0).toFixed(0)} m`;
           document.getElementById("progVal").textContent = `${(data.route_progress_pct || 0).toFixed(0)}%`;
         }
         drawMap();
-      } catch (e) {}
+      } catch (e) { }
     }
 
     setInterval(poll, 200);
     poll();
   </script>
 </body>
+
 </html>

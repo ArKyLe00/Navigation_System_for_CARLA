@@ -168,6 +168,51 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertEqual(latest.status_code, 200)
         self.assertTrue(latest.json()["active"])
 
+        # Random Road Destination button must be removed from dashboard
+        self.assertNotIn("Random Road Destination", dash.text)
+        self.assertIn("Confirm Destination & Start Car", dash.text)
+
+    def test_fixed_start_wait_then_confirm_starts_car(self):
+        # 1. Node 1 spawns at fixed start and waits for user destination
+        init_res = self.client.post(
+            "/plan_route",
+            json={"map_name": "Town04", "origin": [0.0, 0.0, 0.0], "wait_for_destination": True},
+        )
+        self.assertEqual(init_res.status_code, 200)
+        init_data = init_res.json()
+        self.assertEqual(init_data["status"], "AWAITING_DESTINATION")
+        route_id = init_data["route_id"]
+
+        # 2. While awaiting destination, car holds full brake
+        wait_step = self.client.post(
+            "/navigation/step",
+            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 0.0},
+        )
+        self.assertEqual(wait_step.status_code, 200)
+        ws = wait_step.json()
+        self.assertEqual(ws["nav_state"], "AWAITING_DESTINATION")
+        self.assertEqual(ws["brake_hint"], 1.0)
+        self.assertEqual(ws["throttle_hint"], 0.0)
+
+        # 3. User selects & confirms ending point on /dashboard -> car starts
+        conf = self.client.post(
+            "/set_destination",
+            json={"route_id": route_id, "destination": [200.0, 150.0]},
+        )
+        self.assertEqual(conf.status_code, 200)
+        self.assertGreater(conf.json()["waypoint_count"], 10)
+
+        go_step = self.client.post(
+            "/navigation/step",
+            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 0.0},
+        )
+        self.assertEqual(go_step.status_code, 200)
+        gs = go_step.json()
+        self.assertEqual(gs["nav_state"], "FOLLOWING")
+        self.assertTrue(gs["needs_replan"])
+        self.assertIsNotNone(gs["new_waypoints"])
+        self.assertIsNotNone(gs["new_destination"])
+
 
 if __name__ == "__main__":
     unittest.main()
