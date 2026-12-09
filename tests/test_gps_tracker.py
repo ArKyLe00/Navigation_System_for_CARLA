@@ -3,8 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from navigation.arrival_manager import NavigationState
-from navigation.gps_tracker import GPSTracker
+from navigation.gps_tracker import GPSTracker, NavigationState
 
 
 class FakeCarlaGeoLocation:

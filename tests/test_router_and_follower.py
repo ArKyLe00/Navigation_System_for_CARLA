@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 from navigation.router import RoutePlan, check_route_departure
 from navigation.route_follower import RouteFollower, NavigationState
-from visualization.minimap import Minimap
 
 
 class FakeLocation:
@@ -156,25 +155,6 @@ class TestRouterAndFollower(unittest.TestCase):
             current_x=20.0, current_y=-2.0, current_yaw_deg=0.0, speed_kmh=20.0
         )
         self.assertGreater(steer_right, 0.0)
-
-    def test_minimap_route_drawing_integration(self):
-        minimap = Minimap(size=260)
-        route_pts = self.straight_plan.polyline_2d
-        minimap.set_route(route_pts, route_distance_m=self.straight_plan.total_distance_m)
-
-        self.assertEqual(len(minimap.route_points), len(route_pts))
-        self.assertAlmostEqual(minimap.route_distance_m, 100.0, places=1)
-        self.assertEqual(minimap.navigation_status, "FOLLOWING")
-
-        # Update progress
-        minimap.update_progress(current_x=50.0, current_y=0.0, remaining_distance_m=50.0, status="FOLLOWING")
-        self.assertGreaterEqual(minimap.current_route_index, 5)
-        self.assertAlmostEqual(minimap.remaining_distance_m, 50.0)
-
-        # Clear route
-        minimap.clear_route()
-        self.assertEqual(len(minimap.route_points), 0)
-        self.assertEqual(minimap.navigation_status, "IDLE")
 
     def test_adjacent_lane_arrival_does_not_replan(self):
         follower = RouteFollower(target_speed_kmh=25.0, arrival_radius_m=2.5)

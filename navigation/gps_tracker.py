@@ -6,10 +6,18 @@ odometry (distance driven), heading, speed, navigation state, and route progress
 
 from __future__ import annotations
 
+import enum
 import math
 from typing import Any, Dict, Optional, Tuple
 
-from navigation.arrival_manager import NavigationState
+
+class NavigationState(str, enum.Enum):
+    """Navigation states for GPS telemetry tracking."""
+
+    NAVIGATING = "NAVIGATING"
+    APPROACHING = "APPROACHING"
+    STOPPING = "STOPPING"
+    ARRIVED = "ARRIVED"
 
 
 class GPSTracker:
@@ -155,7 +163,7 @@ class GPSTracker:
         self.current_gps_lon: float = self.longitude
 
         # --- Distance to destination ---
-        if self._dest_x is not None:
+        if self._dest_x is not None and self._dest_y is not None:
             self.distance_to_destination_m = math.hypot(
                 self.x - self._dest_x, self.y - self._dest_y
             )

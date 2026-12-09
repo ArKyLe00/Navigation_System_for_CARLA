@@ -16,6 +16,7 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertEqual(body["status"], "ONLINE")
+        self.assertEqual(body["algorithm"], "Dynamic Physarum Solver")
 
         maps_res = self.client.get("/maps")
         self.assertEqual(maps_res.status_code, 200)
@@ -34,6 +35,9 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(data["status"], "SUCCESS")
+        self.assertEqual(data["algorithm"], "Dynamic Physarum Solver")
+        self.assertIsNotNone(data["solver_stats"])
+        self.assertEqual(data["solver_stats"]["algorithm"], "Dynamic Physarum Solver")
         self.assertGreater(data["waypoint_count"], 20)
         self.assertGreater(data["total_distance_m"], 50.0)
         self.assertEqual(len(data["waypoints"][0]), 3)  # [x, y, yaw]
@@ -212,6 +216,59 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertTrue(gs["needs_replan"])
         self.assertIsNotNone(gs["new_waypoints"])
         self.assertIsNotNone(gs["new_destination"])
+
+    def test_dynamic_obstacle_rerouting_and_clearing(self):
+        self.client.delete("/obstacles")
+        res = self.client.post(
+            "/plan_route",
+            json={
+                "map_name": "Town04",
+                "origin": [0.0, 0.0, 0.0],
+                "destination": [200.0, 150.0],
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        plan = res.json()
+        route_id = plan["route_id"]
+        orig_dist = plan["total_distance_m"]
+        wps = plan["waypoints"]
+        mid = wps[len(wps) // 2]
+
+        # Inject a dynamic obstacle on the midpoint of the planned route
+        obs_res = self.client.post(
+            "/obstacles",
+            json={
+                "obstacle_id": "roadblock_1",
+                "x": mid[0],
+                "y": mid[1],
+                "radius_m": 15.0,
+                "penalty_factor": 1000.0,
+                "replan_active": True,
+            },
+        )
+        self.assertEqual(obs_res.status_code, 200)
+        self.assertEqual(obs_res.json()["active_obstacles"], 1)
+        self.assertGreaterEqual(obs_res.json()["replanned_sessions"], 1)
+
+        # Next step pushes the slime-mold detour to Node 1
+        step_res = self.client.post(
+            "/navigation/step",
+            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 15.0},
+        )
+        self.assertEqual(step_res.status_code, 200)
+        step_data = step_res.json()
+        self.assertTrue(step_data["needs_replan"])
+        self.assertIsNotNone(step_data["new_waypoints"])
+        self.assertNotEqual(step_data["new_waypoints"], wps)
+
+        # Clear obstacle -> solver recovers shorter corridor
+        clr_res = self.client.delete("/obstacles")
+        self.assertEqual(clr_res.status_code, 200)
+        self.assertEqual(clr_res.json()["active_obstacles"], 0)
+        tel = self.client.get("/telemetry/latest").json()
+        self.assertEqual(tel["algorithm"], "Dynamic Physarum Solver")
+        self.assertEqual(tel["obstacles"], [])
+        self.assertLessEqual(tel["remaining_distance_m"], orig_dist + 25.0)
 
 
 if __name__ == "__main__":

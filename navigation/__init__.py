@@ -1,48 +1,28 @@
-"""Navigation package for CARLA autonomous route following and destination arrival."""
+"""Navigation package for Edge Node 2 (Dynamic Physarum Solver)."""
 
-from navigation.arrival_manager import ArrivalManager, NavigationState
-from navigation.checkpoints import (
-    Checkpoint,
-    CheckpointManager,
-    generate_town03_checkpoints,
-    load_checkpoints,
-    load_or_generate_checkpoints,
-    save_checkpoints,
-)
-from navigation.fixed_route import (
-    MODEL_STEER_WEIGHT,
-    ROUTE_RESOLUTION_M,
-    ROUTE_START_SPAWN_INDEX,
-    ROUTE_TOWN,
-    blend_model_and_navigation_steering,
-    build_fixed_route,
-    build_route_to_destination,
-    load_start_destination_config,
-)
 from navigation.gps_tracker import GPSTracker
-from navigation.router import RoadRouter, RoutePlan, check_route_departure
-from navigation.route_follower import RouteFollower
+from navigation.offline_router import OfflineCacheRouter, infer_maneuver
+from navigation.physarum_solver import (
+    DynamicObstacle,
+    DynamicPhysarumSolver,
+    PhysarumConfig,
+    PhysarumDiagnostics,
+    PhysarumResult,
+)
+from navigation.router import RoutePlan, check_route_departure
+from navigation.route_follower import NavigationState, RouteFollower
 
 __all__ = [
-    "ArrivalManager",
-    "Checkpoint",
-    "CheckpointManager",
+    "DynamicObstacle",
+    "DynamicPhysarumSolver",
     "GPSTracker",
-    "MODEL_STEER_WEIGHT",
     "NavigationState",
-    "ROUTE_RESOLUTION_M",
-    "ROUTE_START_SPAWN_INDEX",
-    "ROUTE_TOWN",
-    "RoadRouter",
-    "RoutePlan",
+    "OfflineCacheRouter",
+    "PhysarumConfig",
+    "PhysarumDiagnostics",
+    "PhysarumResult",
     "RouteFollower",
-    "blend_model_and_navigation_steering",
-    "build_fixed_route",
-    "build_route_to_destination",
+    "RoutePlan",
     "check_route_departure",
-    "generate_town03_checkpoints",
-    "load_checkpoints",
-    "load_or_generate_checkpoints",
-    "load_start_destination_config",
-    "save_checkpoints",
+    "infer_maneuver",
 ]

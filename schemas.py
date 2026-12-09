@@ -1,8 +1,8 @@
-"""Pydantic schemas for Edge Node 2 Navigation Server."""
+"""Pydantic schemas for Edge Node 2 Navigation Server (Dynamic Physarum Solver)."""
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -35,6 +35,8 @@ class PlanRouteResponse(BaseModel):
     waypoint_count: int
     waypoints: List[List[float]]  # [[x, y, yaw_deg], ...]
     maneuvers: List[str]
+    algorithm: str = "Dynamic Physarum Solver"
+    solver_stats: Optional[Dict[str, Any]] = None
 
 
 class SetDestinationRequest(BaseModel):
@@ -46,6 +48,21 @@ class SetDestinationRequest(BaseModel):
         ...,
         min_length=2,
         description="Tapped world coordinates [x, y] (automatically snapped to nearest road).",
+    )
+
+
+class ObstacleRequest(BaseModel):
+    obstacle_id: Optional[str] = Field(
+        default=None,
+        description="Optional unique obstacle identifier.",
+    )
+    x: float
+    y: float
+    radius_m: float = Field(default=10.0, gt=0.5, le=100.0)
+    penalty_factor: float = Field(default=500.0, ge=1.0, le=10000.0)
+    replan_active: bool = Field(
+        default=True,
+        description="If true, warm-start replan active sessions around the new obstacle.",
     )
 
 

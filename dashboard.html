@@ -335,6 +335,20 @@
         ctx.stroke();
       }
 
+      // Active dynamic obstacles (amber-red hazard zones)
+      const obstacles = latestState.obstacles || [];
+      for (const obs of obstacles) {
+        const [ox, oy] = worldToPx(obs.x, obs.y, t);
+        const radPx = Math.max(6, (obs.radius_m || 8) * t.scale);
+        ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ox, oy, radPx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Confirmed destination pin (map red)
       if (latestState.destination && latestState.destination.length >= 2) {
         const [dx, dy] = worldToPx(latestState.destination[0], latestState.destination[1], t);
@@ -451,7 +465,9 @@
           if (data.map_name && data.map_name !== loadedMap) {
             await loadMapRoads(data.map_name);
           }
-          document.getElementById("mapLabel").textContent = `${data.map_name} · Route ${data.route_id}`;
+          const algo = data.algorithm || "Dynamic Physarum Solver";
+          const ms = data.solver_stats && data.solver_stats.solve_time_ms !== undefined ? ` · ${data.solver_stats.solve_time_ms}ms` : "";
+          document.getElementById("mapLabel").textContent = `${data.map_name} · ${algo}${ms}`;
           badge.textContent = data.nav_state;
           if (data.nav_state === "BLOCKED") badge.className = "badge blocked";
           else if (data.nav_state === "AWAITING_DESTINATION") badge.className = "badge waiting";

@@ -1,8 +1,8 @@
-"""Offline Road-Cache Router for Edge Node 2 (Zero CARLA Dependency).
+"""Offline Road-Cache Router for Edge Node 2 (Dynamic Physarum Solver).
 
 Builds a lightweight topological road graph from config/*_roads_cache.json on demand
-(keeping only one map graph in RAM at a time) and produces RoutePlan objects fully
-compatible with RouteFollower.
+(keeping only one map graph + Dynamic Physarum Solver in RAM at a time) and produces
+RoutePlan objects fully compatible with RouteFollower.
 """
 
 from __future__ import annotations
@@ -10,12 +10,18 @@ from __future__ import annotations
 import json
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
 
+from navigation.physarum_solver import (
+    DynamicObstacle,
+    DynamicPhysarumSolver,
+    PhysarumConfig,
+    PhysarumDiagnostics,
+)
 from navigation.router import RoutePlan
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parent.parent / "config"
@@ -82,17 +88,26 @@ def infer_maneuver(waypoints: List[EdgeWaypoint], idx: int, lookahead_steps: int
 
 
 class OfflineCacheRouter:
-    """Memory-frugal topological router backed by config/*_roads_cache.json.
+    """Memory-frugal Dynamic Physarum router backed by config/*_roads_cache.json.
 
-    Keeps at most one map's NetworkX graph in memory at a time to minimize RAM usage.
+    Keeps at most one map's NetworkX graph and DynamicPhysarumSolver in memory at a time.
     """
 
-    def __init__(self, config_dir: Optional[Path] = None, snap_grid_m: float = 2.0):
+    def __init__(
+        self,
+        config_dir: Optional[Path] = None,
+        snap_grid_m: float = 2.0,
+        physarum_config: Optional[PhysarumConfig] = None,
+    ):
         self.config_dir = Path(config_dir) if config_dir else DEFAULT_CONFIG_DIR
         self.snap_grid_m = max(0.5, float(snap_grid_m))
+        self.physarum_config = physarum_config or PhysarumConfig()
         self._cached_map_key: Optional[str] = None
         self._cached_graph: Optional[nx.Graph] = None
+        self._cached_solver: Optional[DynamicPhysarumSolver] = None
         self._cached_bounds: Dict[str, float] = {}
+        self._pending_obstacles: Dict[str, DynamicObstacle] = {}
+        self.last_diagnostics: Optional[PhysarumDiagnostics] = None
 
     @staticmethod
     def normalize_map_key(map_name: str) -> str:
@@ -111,7 +126,11 @@ class OfflineCacheRouter:
 
     def _load_map_graph(self, map_name: str) -> Tuple[nx.Graph, Dict[str, float]]:
         key = self.normalize_map_key(map_name)
-        if self._cached_map_key == key and self._cached_graph is not None:
+        if (
+            self._cached_map_key == key
+            and self._cached_graph is not None
+            and self._cached_solver is not None
+        ):
             return self._cached_graph, self._cached_bounds
 
         cache_file = self.config_dir / f"{key}_roads_cache.json"
@@ -134,11 +153,38 @@ class OfflineCacheRouter:
             if n1 != n2:
                 graph.add_edge(n1, n2, weight=math.hypot(n1[0] - n2[0], n1[1] - n2[1]))
 
-        # Evict previous map graph immediately to keep RAM usage minimal
+        solver = DynamicPhysarumSolver(graph, config=self.physarum_config)
+        if self._pending_obstacles:
+            solver.set_obstacles(list(self._pending_obstacles.values()))
+
+        # Evict previous map graph & solver immediately to keep RAM usage minimal
         self._cached_map_key = key
         self._cached_graph = graph
+        self._cached_solver = solver
         self._cached_bounds = data.get("bounds", {})
         return self._cached_graph, self._cached_bounds
+
+    # ------------------------------------------------------------------
+    # Dynamic Obstacle API for Slime Mold Adaptation
+    # ------------------------------------------------------------------
+    def add_obstacle(self, obstacle: DynamicObstacle) -> None:
+        self._pending_obstacles[obstacle.obstacle_id] = obstacle
+        if self._cached_solver is not None:
+            self._cached_solver.add_obstacle(obstacle)
+
+    def remove_obstacle(self, obstacle_id: str) -> bool:
+        removed = self._pending_obstacles.pop(obstacle_id, None) is not None
+        if self._cached_solver is not None:
+            self._cached_solver.remove_obstacle(obstacle_id)
+        return removed
+
+    def clear_obstacles(self) -> None:
+        self._pending_obstacles.clear()
+        if self._cached_solver is not None:
+            self._cached_solver.clear_obstacles()
+
+    def list_obstacles(self) -> List[DynamicObstacle]:
+        return list(self._pending_obstacles.values())
 
     def get_map_roads_payload(self, map_name: str, max_segments: int = 3500) -> Dict[str, Any]:
         """Returns map bounds and road segments for browser/mobile canvas rendering."""
@@ -198,11 +244,9 @@ class OfflineCacheRouter:
             dest_d = data.get("destination", {})
             if "x" in dest_d and "y" in dest_d:
                 cand = (float(dest_d["x"]), float(dest_d["y"]))
-                # Ensure default destination is reasonably far from current standing point
                 if math.hypot(cand[0] - start_node[0], cand[1] - start_node[1]) >= 10.0:
                     return cand
 
-        # Otherwise pick a well-separated road point in the same connected component
         component = list(nx.node_connected_component(graph, start_node))
         far_node = max(
             component,
@@ -216,8 +260,9 @@ class OfflineCacheRouter:
         origin: Tuple[float, float],
         destination: Optional[Tuple[float, float]] = None,
         origin_heading: Optional[float] = None,
+        warm_start: bool = True,
     ) -> RoutePlan:
-        """Plans a road-following route from the vehicle's current standing `origin` to `destination`."""
+        """Plans a road-following route using the Dynamic Physarum Solver."""
         try:
             graph, _ = self._load_map_graph(map_name)
         except Exception as exc:
@@ -233,7 +278,7 @@ class OfflineCacheRouter:
             )
 
         nodes = list(graph.nodes)
-        if not nodes:
+        if not nodes or self._cached_solver is None:
             return RoutePlan(
                 success=False,
                 total_distance_m=0.0,
@@ -253,13 +298,18 @@ class OfflineCacheRouter:
         else:
             dx, dy = float(destination[0]), float(destination[1])
 
-        # Restrict destination snap to nodes reachable from start_node
         reachable = list(nx.node_connected_component(graph, start_node))
         dest_node = min(reachable, key=lambda n: (n[0] - dx) ** 2 + (n[1] - dy) ** 2)
 
-        try:
-            path = nx.shortest_path(graph, source=start_node, target=dest_node, weight="weight")
-        except (nx.NetworkXNoPath, nx.NodeNotFound) as exc:
+        result = self._cached_solver.solve(
+            start_node=start_node,
+            dest_node=dest_node,
+            warm_start=warm_start,
+        )
+        self.last_diagnostics = result.diagnostics
+        diag_dict = asdict(result.diagnostics)
+
+        if not result.success:
             return RoutePlan(
                 success=False,
                 total_distance_m=0.0,
@@ -268,10 +318,11 @@ class OfflineCacheRouter:
                 polyline_2d=[],
                 start_location=start_node,
                 destination_location=dest_node,
-                error_message=str(exc),
+                error_message=result.error_message,
+                solver_diagnostics=diag_dict,
             )
 
-        # Convert path coordinates into EdgeWaypoint objects with computed heading yaw
+        path = result.path
         waypoints: List[EdgeWaypoint] = []
         polyline_2d: List[Tuple[float, float]] = []
         total_dist = 0.0
@@ -300,4 +351,5 @@ class OfflineCacheRouter:
             polyline_2d=polyline_2d,
             start_location=(round(float(start_node[0]), 2), round(float(start_node[1]), 2)),
             destination_location=(round(float(dest_node[0]), 2), round(float(dest_node[1]), 2)),
+            solver_diagnostics=diag_dict,
         )

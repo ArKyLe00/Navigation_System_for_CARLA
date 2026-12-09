@@ -1,91 +1,50 @@
-# CARLA Edge Navigation Server — Node 2
+# CARLA Edge Navigation Server — Node 2 (Dynamic Physarum Solver)
 
 **Node 2** is the lightweight Edge Navigation & Mission Server of a **Distributed Edge AI Autonomous Vehicle System** for **CARLA Simulator**.  
-It offloads road-graph construction, shortest-path routing, turn-by-turn maneuver guidance, and arrival tracking from **Node 1 (the vehicle PC)**—and hosts a live **Tap-Anywhere Web/Mobile Dashboard** (`/dashboard`) so you can monitor and reroute the vehicle in real time from any browser or Android phone.
+It offloads road-graph construction, **Dynamic Physarum Solver (slime mold)** routing, turn-by-turn maneuver guidance, and dynamic obstacle rerouting from **Node 1 (the vehicle PC)**—and hosts a live **Tap-Anywhere Web/Mobile Dashboard** (`/dashboard`) so you can monitor and reroute the vehicle in real time.
 
 ---
 
 ## Key Features
 
-* **Zero CARLA / PyTorch Overhead:** Runs purely on Python, FastAPI, Uvicorn, and NetworkX (`< 80 MB` RAM)—ideal for running on a standard laptop or Google Colab.
-* **Single-Map Lazy Caching:** Loads only the active CARLA map's road graph into memory and evicts the previous one automatically.
-* **Dynamic Standing Origin:** Automatically routes from wherever the vehicle is currently standing in CARLA.
+* **Dynamic Physarum Solver (Slime Mold Algorithm):** Replaces static A* shortest-path search with an adaptive tubular conductivity network (`navigation/physarum_solver.py`):
+  * Topological degree-2 chain contraction reduces Town04's 15,349-node road graph to 411 terminal nodes and 714 exact-length macro-edges for ~17–36 ms solve times.
+  * Solves Kirchhoff nodal pressure equations ($L \cdot p = b$) and updates Poiseuille flux $Q_e = (D_e / L_e^{\text{eff}})(p_u - p_v)$ and tube conductivity $D_e(t + \Delta t) = \max(D_{\min}, (1 - \gamma \Delta t)D_e(t) + \Delta t |Q_e|^\mu)$.
+  * Retains conductivity memory for fast **warm-started dynamic replanning** when the vehicle moves, destination changes, or dynamic obstacles are injected/cleared (`POST /obstacles`, `DELETE /obstacles`).
+* **Zero CARLA / PyTorch Overhead:** Runs purely on Python, FastAPI, Uvicorn, NumPy, SciPy, and NetworkX.
+* **Single-Map Lazy Caching:** Loads only the active CARLA map's road graph and solver into memory and evicts the previous one automatically.
 * **Tap-Anywhere-on-the-Map (`/dashboard`):** Interactive HTML5 `<canvas>` map where clicking/tapping any spot snaps to the nearest reachable road (`POST /set_destination`) and pushes the new route to Node 1 mid-drive.
-* **Automatic Off-Route Replanning:** Detects lateral route deviation (`> 4.5 m`) and recomputes a fresh path from the vehicle's live position.
-
----
-
-## Tech Stack
-
-* **API & Server:** FastAPI + Uvicorn + Pydantic v2
-* **Graph Routing:** NetworkX (`nx.Graph`, `nx.shortest_path` with 2.0 m road-segment snapping)
-* **Control & Tracking:** Pure Pursuit + Stanley (`RouteFollower`), `ArrivalManager` FSM, `GPSTracker`
-* **Dashboard UI:** Self-contained HTML5 Canvas + Vanilla JavaScript (zero external CDNs; works offline over local Wi-Fi)
+* **Automatic Off-Route Replanning:** Detects lateral route deviation (`> 4.5 m`) and warm-starts the Physarum solver from the vehicle's live position.
 
 ---
 
 ## Project Structure
 
 ```text
-Node2/
+Navigation_System_for_CARLA/
 ├── edge_server.py               # FastAPI Edge server & REST endpoints
 ├── schemas.py                   # Pydantic v2 request/response models
 ├── dashboard.html               # Live mobile/desktop map & tap-to-reroute UI
 ├── navigation/
-│   ├── offline_router.py        # CARLA-free lazy road-cache graph router
+│   ├── physarum_solver.py       # Dynamic Physarum Solver (slime mold algorithm)
+│   ├── offline_router.py        # CARLA-free lazy road-cache Dynamic Physarum router
 │   ├── route_follower.py        # Pure Pursuit + Stanley steering & speed controller
 │   ├── gps_tracker.py           # Odometry, GPS & route progress tracker
-│   ├── arrival_manager.py       # Destination approach & stop FSM
-│   ├── router.py                # RoutePlan dataclass & live CARLA adapter
-│   ├── fixed_route.py           # Steering blender & Town03 helpers
-│   └── checkpoints.py           # Town03 checkpoint definitions
-├── visualization/
-│   ├── minimap.py               # 2D OpenCV minimap renderer
-│   └── hud.py                   # OpenCV HUD helper
-├── config/                      # Pre-cached road networks (Town01–Town10HD, OpenDriveMap)
+│   └── router.py                # RoutePlan dataclass & departure check
+├── config/                      # Pre-cached road network (town04_roads_cache.json)
 ├── tests/                       # FastAPI TestClient & offline unit tests
 └── requirements.txt
 ```
 
 ---
 
-## Installation & Running
+## Running & Testing
 
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Start the Edge server:
+1. Start the Edge server:
    ```bash
    uvicorn edge_server:app --host 0.0.0.0 --port 8000
    ```
-3. Open the live dashboard in any browser (on this laptop or an Android phone on the same Wi-Fi/Hotspot):
-   * **Same laptop:** `http://127.0.0.1:8000/dashboard`
-   * **Another device (Phone / Tablet):** `http://<YOUR_IP>:8000/dashboard`
-   * **Interactive API Docs (Swagger):** `http://127.0.0.1:8000/docs`
-
-*(On Windows, if another laptop cannot connect, allow TCP port `8000` in Windows Firewall.)*
-
----
-
-## REST API Endpoints
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Returns server status, loaded map in RAM, and active sessions |
-| `GET` | `/maps` | Lists all supported CARLA maps in `config/` |
-| `GET` | `/map_roads/{map_name}` | Returns map bounds and road segments for canvas rendering |
-| `GET` | `/dashboard` | Serves the live mobile/desktop control dashboard |
-| `POST` | `/plan_route` | Plans a route from vehicle's standing `origin` to `destination` |
-| `POST` | `/set_destination` | Snaps tapped `[x, y]` (or random road point) and queues live reroute |
-| `POST` | `/navigation/step` | Returns per-tick `nav_steer`, `throttle_hint`, `brake_hint`, `maneuver`, `nav_state` |
-| `GET` | `/telemetry/latest` | Live telemetry + route polyline for the dashboard |
-
----
-
-## Running Tests
-
-All 45 tests run completely offline (no CARLA server needed):
-```bash
-python -m unittest discover -s tests -v
-```
+2. Run all offline & integration tests:
+   ```bash
+   python -m unittest discover -s tests -v
+   ```

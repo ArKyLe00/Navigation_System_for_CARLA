@@ -1,26 +1,29 @@
 """Edge Node 2: Lightweight Distributed Navigation & Mission Server.
 
 Receives the vehicle's current standing location + destination from Node 1,
-computes shortest-path road routes from road caches, serves real-time
-navigation instructions (steer, speed hints, maneuver, arrival FSM, replanning),
-and hosts a live mobile/web dashboard (/dashboard) with tap-anywhere destination picking.
+computes adaptive road routes using the Dynamic Physarum Solver (slime mold
+algorithm) over road caches, serves real-time navigation instructions (steer,
+speed hints, maneuver, arrival FSM, warm-started replanning), and hosts a live
+mobile/web dashboard (/dashboard) with tap-anywhere destination picking.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
 from navigation.gps_tracker import GPSTracker
 from navigation.offline_router import OfflineCacheRouter, infer_maneuver
+from navigation.physarum_solver import DynamicObstacle
 from navigation.route_follower import NavigationState, RouteFollower
 from schemas import (
+    ObstacleRequest,
     PlanRouteRequest,
     PlanRouteResponse,
     SetDestinationRequest,
@@ -42,12 +45,13 @@ class NavigationSession:
     awaiting_destination: bool = False
     pending_replan_waypoints: Optional[List[List[float]]] = field(default=None)
     pending_new_destination: Optional[List[float]] = field(default=None)
+    latest_solver_stats: Optional[Dict[str, Any]] = field(default=None)
 
 
 app = FastAPI(
-    title="CARLA Edge Node 2 - Navigation Server",
-    version="1.1.0",
-    description="Distributed Edge AI navigation planner and controller for autonomous vehicles.",
+    title="CARLA Edge Node 2 - Dynamic Physarum Navigation Server",
+    version="2.0.0",
+    description="Distributed Edge AI navigation server powered by Dynamic Physarum Solver (slime mold algorithm).",
 )
 
 router = OfflineCacheRouter()
@@ -78,16 +82,9 @@ def _get_target_session(route_id: Optional[str]) -> NavigationSession:
     return sessions[last_key]
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def root():
-    return {
-        "status": "ONLINE",
-        "service": "Node 2 Edge Navigation Server",
-        "loaded_map": router._cached_map_key,
-        "active_sessions": len(sessions),
-        "dashboard": "/dashboard",
-        "docs": "/docs",
-    }
+    return dashboard()
 
 
 @app.get("/health")
@@ -95,8 +92,10 @@ def health():
     return {
         "status": "ONLINE",
         "service": "Node 2 Edge Navigation Server",
+        "algorithm": "Dynamic Physarum Solver",
         "loaded_map": router._cached_map_key,
         "active_sessions": len(sessions),
+        "active_obstacles": len(router.list_obstacles()),
     }
 
 
@@ -200,6 +199,7 @@ def plan_route(req: PlanRouteRequest):
         map_name=req.map_name,
         follower=follower,
         tracker=tracker,
+        latest_solver_stats=plan.solver_diagnostics,
     )
 
     return PlanRouteResponse(
@@ -212,6 +212,7 @@ def plan_route(req: PlanRouteRequest):
         waypoint_count=len(plan.waypoints),
         waypoints=_serialize_waypoints(plan.waypoints),
         maneuvers=[str(m) for m in plan.road_options],
+        solver_stats=plan.solver_diagnostics,
     )
 
 
@@ -244,6 +245,7 @@ def set_destination(req: SetDestinationRequest):
     session.pending_replan_waypoints = serialized
     session.pending_new_destination = [plan.destination_location[0], plan.destination_location[1]]
     session.latest_maneuver = str(plan.road_options[0]) if plan.road_options else "LANEFOLLOW"
+    session.latest_solver_stats = plan.solver_diagnostics
 
     return PlanRouteResponse(
         status="SUCCESS",
@@ -255,7 +257,70 @@ def set_destination(req: SetDestinationRequest):
         waypoint_count=len(plan.waypoints),
         waypoints=serialized,
         maneuvers=[str(m) for m in plan.road_options],
+        solver_stats=plan.solver_diagnostics,
     )
+
+
+def _replan_active_sessions_for_obstacles() -> int:
+    replanned = 0
+    for session in sessions.values():
+        if session.awaiting_destination or session.follower.destination is None:
+            continue
+        if session.follower.state == NavigationState.ARRIVED:
+            continue
+        plan = router.plan_route(
+            map_name=session.map_name,
+            origin=(session.tracker.x, session.tracker.y),
+            destination=session.follower.destination,
+            origin_heading=session.tracker.heading_yaw_deg,
+            warm_start=True,
+        )
+        if plan.success:
+            session.follower.set_route(plan)
+            session.tracker.set_planned_distance(plan.total_distance_m)
+            session.pending_replan_waypoints = _serialize_waypoints(plan.waypoints)
+            session.pending_new_destination = [plan.destination_location[0], plan.destination_location[1]]
+            session.latest_solver_stats = plan.solver_diagnostics
+            replanned += 1
+    return replanned
+
+
+@app.get("/obstacles")
+def list_obstacles() -> Dict[str, Any]:
+    return {"obstacles": [asdict(o) for o in router.list_obstacles()]}
+
+
+@app.post("/obstacles")
+def add_obstacle(req: ObstacleRequest) -> Dict[str, Any]:
+    """Injects a dynamic obstacle/hazard and warm-starts Physarum rerouting."""
+    obs_id = req.obstacle_id or f"obs_{uuid.uuid4().hex[:8]}"
+    obs = DynamicObstacle(
+        obstacle_id=obs_id,
+        x=float(req.x),
+        y=float(req.y),
+        radius_m=float(req.radius_m),
+        penalty_factor=float(req.penalty_factor),
+    )
+    router.add_obstacle(obs)
+    replanned = _replan_active_sessions_for_obstacles() if req.replan_active else 0
+    return {
+        "status": "OK",
+        "obstacle": asdict(obs),
+        "active_obstacles": len(router.list_obstacles()),
+        "replanned_sessions": replanned,
+    }
+
+
+@app.delete("/obstacles")
+def clear_obstacles(replan_active: bool = True) -> Dict[str, Any]:
+    """Clears all dynamic obstacles and adapts active Physarum routes."""
+    router.clear_obstacles()
+    replanned = _replan_active_sessions_for_obstacles() if replan_active else 0
+    return {
+        "status": "OK",
+        "active_obstacles": 0,
+        "replanned_sessions": replanned,
+    }
 
 
 @app.post("/navigation/step", response_model=StepNavigationResponse)
@@ -313,6 +378,7 @@ def step_navigation(req: StepNavigationRequest):
         if replan.success:
             session.follower.set_route(replan)
             session.tracker.set_planned_distance(replan.total_distance_m)
+            session.latest_solver_stats = replan.solver_diagnostics
             new_waypoints = _serialize_waypoints(replan.waypoints)
 
     session.tracker.update(
@@ -359,6 +425,9 @@ def get_latest_telemetry() -> Dict:
     data["remaining_distance_m"] = round(session.follower.remaining_distance_m, 2)
     data["destination"] = list(session.follower.destination) if session.follower.destination else None
     data["polyline_2d"] = session.follower.polyline_2d
+    data["algorithm"] = "Dynamic Physarum Solver"
+    data["solver_stats"] = session.latest_solver_stats
+    data["obstacles"] = [asdict(o) for o in router.list_obstacles()]
     return data
 
 
