@@ -111,11 +111,11 @@ def list_maps():
     return {"supported_maps": router.list_supported_maps()}
 
 
-@app.get("/map_roads/{map_name}")
+@app.get("/map_roads/{map_name:path}")
 def get_map_roads(map_name: str):
     try:
         return router.get_map_roads_payload(map_name)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
 

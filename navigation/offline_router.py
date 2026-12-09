@@ -97,16 +97,17 @@ class OfflineCacheRouter:
     @staticmethod
     def normalize_map_key(map_name: str) -> str:
         clean = map_name.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-        return clean.lower().replace("_opt", "")
+        key = clean.lower().replace("_opt", "")
+        if key != "town04":
+            raise ValueError(f"Only Town04 is supported (got '{map_name}')")
+        return key
 
     def list_supported_maps(self) -> List[str]:
-        if not self.config_dir.is_dir():
-            return []
-        maps = set()
-        for p in self.config_dir.glob("*_roads_cache.json"):
-            key = p.name.replace("_opt_roads_cache.json", "").replace("_roads_cache.json", "")
-            maps.add(key.capitalize())
-        return sorted(maps)
+        if (self.config_dir / "town04_roads_cache.json").is_file() or (
+            self.config_dir / "town04_opt_roads_cache.json"
+        ).is_file():
+            return ["Town04"]
+        return []
 
     def _load_map_graph(self, map_name: str) -> Tuple[nx.Graph, Dict[str, float]]:
         key = self.normalize_map_key(map_name)

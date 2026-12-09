@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class PlanRouteRequest(BaseModel):
-    map_name: str = Field(..., description="Active CARLA map name (e.g. Town03, Town01)")
+    map_name: str = Field(default="Town04", description="Active CARLA map name (Town04)")
     origin: List[float] = Field(
         ...,
         min_length=2,

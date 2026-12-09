@@ -20,16 +20,15 @@ class TestEdgeNavigationServer(unittest.TestCase):
         maps_res = self.client.get("/maps")
         self.assertEqual(maps_res.status_code, 200)
         maps = maps_res.json()["supported_maps"]
-        self.assertIn("Town01", maps)
-        self.assertIn("Town03", maps)
+        self.assertEqual(maps, ["Town04"])
 
     def test_plan_route_from_vehicle_standing_location_default_dest(self):
-        # Vehicle standing at (-84.79, 27.59) in Town03, no destination specified -> uses default
+        # Vehicle standing at (0.0, 0.0) in Town04, no destination specified -> uses default
         res = self.client.post(
             "/plan_route",
             json={
-                "map_name": "Town03",
-                "origin": [-84.79, 27.59, 0.0],
+                "map_name": "Town04",
+                "origin": [0.0, 0.0, 0.0],
             },
         )
         self.assertEqual(res.status_code, 200)
@@ -41,22 +40,22 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertEqual(len(data["maneuvers"]), data["waypoint_count"])
 
     def test_plan_route_custom_destination_and_step_streaming(self):
-        # Vehicle standing at (92.0, 76.0) in Town01 heading toward (334.0, 252.0)
+        # Vehicle standing at (-10.0, 0.0) in Town04 heading toward (200.0, 150.0)
         res = self.client.post(
             "/plan_route",
             json={
-                "map_name": "Town01",
-                "origin": [92.0, 76.0, 0.0],
-                "destination": [334.0, 252.0],
+                "map_name": "Town04",
+                "origin": [-10.0, 0.0, 0.0],
+                "destination": [200.0, 150.0],
             },
         )
         self.assertEqual(res.status_code, 200)
         plan = res.json()
         route_id = plan["route_id"]
-        self.assertGreater(plan["waypoint_count"], 50)
+        self.assertGreater(plan["waypoint_count"], 20)
 
-        # Single-map RAM cache check: Town01 replaced Town03 in memory
-        self.assertEqual(router._cached_map_key, "town01")
+        # Single-map RAM cache check: Town04 loaded in memory
+        self.assertEqual(router._cached_map_key, "town04")
 
         # 1. Step at first waypoint
         w0 = plan["waypoints"][0]
@@ -124,14 +123,22 @@ class TestEdgeNavigationServer(unittest.TestCase):
         self.assertEqual(dash.status_code, 200)
         self.assertIn("Tap anywhere on the map", dash.text)
 
-        roads_res = self.client.get("/map_roads/Town01")
+        roads_res = self.client.get("/map_roads/Town04")
         self.assertEqual(roads_res.status_code, 200)
         self.assertGreater(len(roads_res.json()["roads"]), 100)
 
-        # Start route at (92.0, 76.0)
+        carla_path_res = self.client.get("/map_roads/Carla/Maps/Town04_Opt")
+        self.assertEqual(carla_path_res.status_code, 200)
+        self.assertGreater(len(carla_path_res.json()["roads"]), 100)
+
+        # Reject non-Town04 maps
+        bad_res = self.client.get("/map_roads/Town01")
+        self.assertEqual(bad_res.status_code, 404)
+
+        # Start route at (0.0, 0.0)
         plan_res = self.client.post(
             "/plan_route",
-            json={"map_name": "Town01", "origin": [92.0, 76.0, 0.0]},
+            json={"map_name": "Town04", "origin": [0.0, 0.0, 0.0]},
         )
         self.assertEqual(plan_res.status_code, 200)
         route_id = plan_res.json()["route_id"]
@@ -149,7 +156,7 @@ class TestEdgeNavigationServer(unittest.TestCase):
         # Next /navigation/step automatically pushes new_waypoints + new_destination to Node 1
         step_res = self.client.post(
             "/navigation/step",
-            json={"route_id": route_id, "x": 92.0, "y": 76.0, "yaw_deg": 0.0, "speed_kmh": 15.0},
+            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 15.0},
         )
         self.assertEqual(step_res.status_code, 200)
         s = step_res.json()
