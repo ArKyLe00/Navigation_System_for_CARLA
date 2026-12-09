@@ -74,6 +74,7 @@ class StepNavigationRequest(BaseModel):
     speed_kmh: float
     delta_s: float = Field(default=0.05, gt=0.0, le=1.0)
     failsafe_blocked: bool = False
+    max_speed_kmh: Optional[float] = Field(default=None, ge=1.0, le=120.0)
 
 
 class StepNavigationResponse(BaseModel):

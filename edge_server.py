@@ -41,6 +41,7 @@ class NavigationSession:
     map_name: str
     follower: RouteFollower
     tracker: GPSTracker
+    base_cruise_speed_kmh: float = 25.0
     latest_maneuver: str = "LANEFOLLOW"
     awaiting_destination: bool = False
     pending_replan_waypoints: Optional[List[List[float]]] = field(default=None)
@@ -150,6 +151,7 @@ def plan_route(req: PlanRouteRequest):
             map_name=req.map_name,
             follower=follower,
             tracker=tracker,
+            base_cruise_speed_kmh=req.target_speed_kmh,
             latest_maneuver="SELECT DEST",
             awaiting_destination=True,
         )
@@ -199,6 +201,7 @@ def plan_route(req: PlanRouteRequest):
         map_name=req.map_name,
         follower=follower,
         tracker=tracker,
+        base_cruise_speed_kmh=req.target_speed_kmh,
         latest_solver_stats=plan.solver_diagnostics,
     )
 
@@ -349,6 +352,11 @@ def step_navigation(req: StepNavigationRequest):
             route_progress_pct=0.0,
             needs_replan=False,
         )
+
+    if req.max_speed_kmh is not None:
+        session.follower.cruise_speed_kmh = max(5.0, min(session.base_cruise_speed_kmh, float(req.max_speed_kmh)))
+    else:
+        session.follower.cruise_speed_kmh = session.base_cruise_speed_kmh
 
     steer, throttle, brake, needs_replan = session.follower.step(
         current_x=req.x,

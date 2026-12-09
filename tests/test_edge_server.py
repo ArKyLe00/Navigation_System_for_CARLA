@@ -160,9 +160,17 @@ class TestEdgeNavigationServer(unittest.TestCase):
         # Next /navigation/step automatically pushes new_waypoints + new_destination to Node 1
         step_res = self.client.post(
             "/navigation/step",
-            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 15.0},
+            json={
+                "route_id": route_id,
+                "x": 0.0,
+                "y": 0.0,
+                "yaw_deg": 0.0,
+                "speed_kmh": 15.0,
+                "max_speed_kmh": 18.0,
+            },
         )
         self.assertEqual(step_res.status_code, 200)
+        self.assertEqual(step_res.json()["target_speed_kmh"], 18.0)
         s = step_res.json()
         self.assertTrue(s["needs_replan"])
         self.assertIsNotNone(s["new_waypoints"])
@@ -253,9 +261,17 @@ class TestEdgeNavigationServer(unittest.TestCase):
         # Next step pushes the slime-mold detour to Node 1
         step_res = self.client.post(
             "/navigation/step",
-            json={"route_id": route_id, "x": 0.0, "y": 0.0, "yaw_deg": 0.0, "speed_kmh": 15.0},
+            json={
+                "route_id": route_id,
+                "x": 0.0,
+                "y": 0.0,
+                "yaw_deg": 0.0,
+                "speed_kmh": 15.0,
+                "max_speed_kmh": 18.0,
+            },
         )
         self.assertEqual(step_res.status_code, 200)
+        self.assertEqual(step_res.json()["target_speed_kmh"], 18.0)
         step_data = step_res.json()
         self.assertTrue(step_data["needs_replan"])
         self.assertIsNotNone(step_data["new_waypoints"])
