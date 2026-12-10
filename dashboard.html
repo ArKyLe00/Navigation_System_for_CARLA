@@ -285,16 +285,17 @@
     }
 
     function worldToPx(wx, wy, t) {
+      // CARLA uses left-handed coordinates (+X East, +Y South/Right) matching screen +Y down
       return [
         t.offX + (wx - t.minX) * t.scale,
-        t.offY + (t.maxY - wy) * t.scale
+        t.offY + (wy - t.minY) * t.scale
       ];
     }
 
     function pxToWorld(px, py, t) {
       return [
         t.minX + (px - t.offX) / t.scale,
-        t.maxY - (py - t.offY) / t.scale
+        t.minY + (py - t.offY) / t.scale
       ];
     }
 
@@ -398,9 +399,9 @@
         ctx.fill();
       }
 
-      // Vehicle arrow
+      // Vehicle arrow (CARLA positive yaw is clockwise, matching screen coordinates)
       const [vx, vy] = worldToPx(latestState.x, latestState.y, t);
-      const yawRad = -(latestState.heading_yaw_deg || 0) * Math.PI / 180.0;
+      const yawRad = (latestState.heading_yaw_deg || 0) * Math.PI / 180.0;
       ctx.save();
       ctx.translate(vx, vy);
       ctx.rotate(yawRad);
